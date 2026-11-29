@@ -77,7 +77,7 @@ static void draw_snow(float distance){
     }
 }
 
-void draw_frame(Player player){
+void draw_frame(Player player, int score, int spare_lives, int game_over, int high_score){
     cleardevice();
     draw_snow(player.distance);
     // 人和板共用一个角度。橙色翘头朝前，空中也能看清翻到了哪里。
@@ -98,14 +98,17 @@ void draw_frame(Player player){
     setlinecolor(RGB(255,155,55));
     line(nose.x,nose.y,tip.x,tip.y);
 
-    outtextxy(12,10,_T("轻点空格跳；长按或空中再按后翻，松开停转    R 重试    Esc 退出"));
-    if(player.crashed) outtextxy(12,36,_T("摔倒了，按 R 再试一次"));
+    wchar_t status[128];
+    swprintf(status,128,L"分数: %d    备用命: %d    最高纪录: %d",score,spare_lives,high_score);
+    outtextxy(12,10,status);
+    outtextxy(12,30,_T("轻点空格跳；长按或空中再按后翻，松开停转    R 重开    Esc 退出"));
+    if(game_over) outtextxy(12,52,_T("本局结束！按 R 开始新局"));
+    else if(player.crashed) outtextxy(12,52,_T("摔倒了，正在处理..."));
     else if(player.on_ground && flip_count(player)>0){
         wchar_t message[48];
         swprintf(message,48,L"后翻 %d 圈，站稳了！",flip_count(player));
-        outtextxy(12,36,message);
+        outtextxy(12,52,message);
     }
-    // TODO #9：把本局分数、备用命和是否已结算传到这里显示。计分、扣命和存纪录放在 C 文件里。
     FlushBatchDraw();
     Sleep(16);
 }
