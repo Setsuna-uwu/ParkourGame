@@ -52,7 +52,7 @@ Player update_player(Player player, Keys keys);
 
 int open_window(void);
 Keys read_key(void);
-void draw_frame(Player player);
+void draw_frame(Player player, int score, int spare_lives, int game_over, int high_score);
 void close_window(void);
 
 #ifdef __cplusplus
