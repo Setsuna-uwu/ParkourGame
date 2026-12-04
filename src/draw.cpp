@@ -1,7 +1,7 @@
 #include <easyx.h>
 #include <math.h>
 #include <wchar.h>
-#include "game.h"
+#include "round.h"
 
 int open_window(void){
     if(!initgraph(WINDOW_WIDTH,WINDOW_HEIGHT)) return 0;
@@ -16,7 +16,7 @@ Keys read_key(void){
     static DWORD pressed_at=0;  // 第一次按下的时刻，系统按毫秒计时。
     Keys keys={};
     ExMessage message;
-    while(peekmessage(&message,EX_KEY | EX_WINDOW)){
+    while(peekmessage(&message,EX_KEY | EX_CHAR | EX_WINDOW)){
         if(message.message==WM_CLOSE || message.message==WM_DESTROY) keys.quit=1;
         if(message.message==WM_ACTIVATE && LOWORD(message.wParam)==WA_INACTIVE){
             space_down=0;  // 切到别的窗口时可能收不到松键消息。
@@ -24,6 +24,10 @@ Keys read_key(void){
         if(message.message==WM_KEYDOWN && !message.prevdown){
             if(message.vkcode==VK_ESCAPE) keys.quit=1;
             if(message.vkcode=='R') keys.retry=1;
+            if(message.vkcode==VK_F2) keys.reseed=1;
+            if(message.vkcode==VK_RETURN) keys.enter=1;
+            if(message.vkcode==VK_BACK) keys.backspace=1;
+            if(message.vkcode==VK_F1) keys.history=1;
             if(message.vkcode==VK_SPACE){
                 space_down=1;
                 pressed_at=GetTickCount();  // 长按产生的重复消息不能重新计时。
@@ -31,6 +35,8 @@ Keys read_key(void){
             }
         }
         if(message.message==WM_KEYUP && message.vkcode==VK_SPACE) space_down=0;
+        if(message.message==WM_CHAR && message.ch>=32 && message.ch<=126)
+            keys.typed=(char)message.ch;
     }
     keys.space_down=space_down;
     keys.long_press=space_down && GetTickCount()-pressed_at>=HOLD_TO_FLIP_MS;
@@ -77,9 +83,37 @@ static void draw_snow(float distance){
     }
 }
 
-void draw_frame(Player player, int score, int spare_lives, int game_over, int high_score){
+static void draw_items(Player player){
+    int count,i;
+    const Pickup *items=terrain_pickups(&count);
+    for(i=0;i<count;i++){
+        int x=PLAYER_X+(int)(items[i].distance-player.distance);
+        int y=(int)items[i].y;
+        if(x<-20 || x>WINDOW_WIDTH+20) continue;
+        if(items[i].kind==ITEM_COIN){
+            setfillcolor(RGB(255,205,55));
+            solidcircle(x,y,5);
+            setlinecolor(RGB(255,245,180));
+            circle(x,y,6);
+        }else if(items[i].kind==ITEM_LIFE){
+            setfillcolor(RGB(245,80,95));
+            solidrectangle(x-6,y-6,x+6,y+6);
+            setlinecolor(WHITE);
+            line(x-3,y,x+3,y);
+            line(x,y-3,x,y+3);
+        }else if(items[i].kind==ITEM_ROCK){
+            setfillcolor(RGB(85,92,105));
+            solidellipse(x-9,y-5,x+9,y+7);
+            setlinecolor(RGB(160,170,185));
+            line(x-6,y-4,x+3,y+4);
+        }
+    }
+}
+
+void draw_frame(Player player, const Round *round){
     cleardevice();
     draw_snow(player.distance);
+    draw_items(player);
     // 人和板共用一个角度。橙色翘头朝前，空中也能看清翻到了哪里。
     POINT tail=board_point(player,-15,0);
     POINT nose=board_point(player,13,0);
@@ -98,16 +132,56 @@ void draw_frame(Player player, int score, int spare_lives, int game_over, int hi
     setlinecolor(RGB(255,155,55));
     line(nose.x,nose.y,tip.x,tip.y);
 
-    wchar_t status[128];
-    swprintf(status,128,L"分数: %d    备用命: %d    最高纪录: %d",score,spare_lives,high_score);
-    outtextxy(12,10,status);
-    outtextxy(12,30,_T("轻点空格跳；长按或空中再按后翻，松开停转    R 重开    Esc 退出"));
-    if(game_over) outtextxy(12,52,_T("本局结束！按 R 开始新局"));
-    else if(player.crashed) outtextxy(12,52,_T("摔倒了，正在处理..."));
+    settextcolor(WHITE);
+    if(round->mode==ROUND_NAME){
+        wchar_t text[96];
+        swprintf(text,96,L"输入玩家名（英文字母、数字、下划线），按 Enter 开始: %hs",round->name);
+        outtextxy(24,50,text);
+        outtextxy(24,76,_T("按 F1 查看该玩家历史；每位玩家的成绩单独保存。"));
+        FlushBatchDraw(); Sleep(16); return;
+    }
+    wchar_t hud[160];
+    swprintf(hud,160,L"玩家 %hs   分数 %d   金币 %d   备用命 %d   个人最高 %d",
+             round->name,round->score,round->coins,round->spare_lives,round->best_score);
+    outtextxy(12,10,hud);
+    outtextxy(12,30,_T("空格跳/后翻   R 重开   F2 换雪道   Esc 退出"));
+    if(round->mode==ROUND_OVER || round->mode==ROUND_HISTORY){
+        wchar_t detail[160];
+        settextcolor(RGB(255,235,165));
+        if(round->mode==ROUND_OVER){
+            swprintf(detail,160,L"结算：距离 %d + 金币 %d 枚 × 25 = %d + 后翻 %d 圈 = %d，总分 %d",
+                     round->distance_points,round->coins,round->coin_points,
+                     round->flips,round->flip_points,round->score);
+            outtextxy(12,64,detail);
+        }
+        swprintf(detail,160,L"历史 %d 局   个人最高 %d   %hs",round->history_count,
+                 round->best_score,round->notice);
+        outtextxy(12,88,detail);
+        outtextxy(12,112,_T("F1 查最近五局   R/Enter 再玩一局"));
+        if(round->mode==ROUND_HISTORY){
+            int shown=round->history_count<5?round->history_count:5;
+            for(int j=0;j<shown;j++){
+                int index=(round->history_count-1-j)%5;
+                swprintf(detail,160,L"第 %d 局：%d 分",round->history_count-j,
+                         round->recent_scores[index]);
+                outtextxy(24,146+j*22,detail);
+            }
+        }
+    }else if(player.crashed) outtextxy(12,52,_T("摔倒了"));
     else if(player.on_ground && flip_count(player)>0){
         wchar_t message[48];
         swprintf(message,48,L"后翻 %d 圈，站稳了！",flip_count(player));
         outtextxy(12,52,message);
+    }
+    {
+        wchar_t seed_text[96];
+        if(terrain_seed()==0){
+            swprintf(seed_text,96,L"雪道：固定样例（种子 0）    按 F2 生成随机雪道");
+        }else{
+            swprintf(seed_text,96,L"雪道种子：%u    按 R 重试本条，按 F2 换一条",terrain_seed());
+        }
+        settextcolor(RGB(215,230,245));
+        outtextxy(12,WINDOW_HEIGHT-24,seed_text);
     }
     FlushBatchDraw();
     Sleep(16);
