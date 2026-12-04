@@ -1,9 +1,12 @@
 #include "round.h"
 
+/* 复现某条随机路线时，把这里改成 HUD 上记录的种子，再运行 run.bat。 */
+#define INITIAL_TERRAIN_SEED 0u
+
 int main(void){
     Round round;
     Player player;
-    terrain_init(0);  /* 固定坡；F2 可换成随机雪道。 */
+    terrain_init(INITIAL_TERRAIN_SEED);
     player=start_player(0);
     round_init(&round);
     if(!open_window()) return 1;
