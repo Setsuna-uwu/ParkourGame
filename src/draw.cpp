@@ -49,7 +49,7 @@ static POINT board_point(Player player, float forward, float up){
     return point;
 }
 
-static void draw_snow(float distance){
+static void draw_snow(float distance, float camera_y){
     // 角色脚底的横坐标固定在 PLAYER_X。若往右看 20 像素，就查距离玩家前方 20 像素的雪面。
     // 玩家沿雪道前进 4 像素，同一个崖沿在屏幕上就往左移 4 像素。
     setlinestyle(PS_SOLID,1);
@@ -58,18 +58,19 @@ static void draw_snow(float distance){
         float world_x=distance+x-PLAYER_X;
         Ground ground=ground_at(world_x);
         if(ground.has_ground){
-            int y=(int)ground.y;
+            int y=(int)(ground.y-camera_y);
             line(x,y,x,WINDOW_HEIGHT);  // 只填雪地，板下的空隙要透出天空。
             putpixel(x,y,WHITE);
         }
         Ground ramp=ramp_at(world_x);
         if(ramp.has_ground){
-            int y=(int)ramp.y;
+            int y=(int)(ramp.y-camera_y);
+            int ground_y=(int)(ground.y-camera_y);
             int plank=(int)world_x%24;
             setlinecolor(RGB(97,66,58));
-            if(plank<3 && ground.has_ground) line(x,y,x,(int)ground.y);
+            if(plank<3 && ground.has_ground) line(x,y,x,ground_y);
             int brace_y=y+5+plank/2;
-            if(!ground.has_ground || brace_y+3<ground.y) line(x,brace_y,x,brace_y+3);
+            if(!ground.has_ground || brace_y+3<ground_y) line(x,brace_y,x,brace_y+3);
             setlinecolor(RGB(196,143,99));
             line(x,y+1,x,y+5);
             putpixel(x,y,WHITE);
@@ -78,12 +79,12 @@ static void draw_snow(float distance){
     }
 }
 
-static void draw_items(Player player){
+static void draw_items(Player player, float camera_y){
     int count,i;
     const Pickup *items=terrain_pickups(&count);
     for(i=0;i<count;i++){
         int x=PLAYER_X+(int)(items[i].distance-player.distance);
-        int y=(int)items[i].y;
+        int y=(int)(items[i].y-camera_y);
         if(x<-20 || x>WINDOW_WIDTH+20) continue;
         if(items[i].kind==ITEM_COIN){
             setfillcolor(RGB(255,205,55));
@@ -105,17 +106,19 @@ static void draw_items(Player player){
     }
 }
 
-void draw_frame(Player player){
+void draw_frame(Player player, float camera_y){
+    Player view=player;  /* 只给绘制用的屏幕坐标副本，不改变物理用的世界坐标 */
+    view.feet_y-=camera_y;
     cleardevice();
-    draw_snow(player.distance);
-    draw_items(player);
+    draw_snow(player.distance,camera_y);
+    draw_items(player,camera_y);
     // 人和板共用一个角度。橙色翘头朝前，空中也能看清翻到了哪里。
-    POINT tail=board_point(player,-15,0);
-    POINT nose=board_point(player,13,0);
-    POINT tip=board_point(player,18,4);
-    POINT feet=board_point(player,0,0);
-    POINT hip=board_point(player,-4,9);
-    POINT head=board_point(player,1,20);
+    POINT tail=board_point(view,-15,0);
+    POINT nose=board_point(view,13,0);
+    POINT tip=board_point(view,18,4);
+    POINT feet=board_point(view,0,0);
+    POINT hip=board_point(view,-4,9);
+    POINT head=board_point(view,1,20);
     setlinestyle(PS_SOLID,3);
     setlinecolor(WHITE);
     line(feet.x,feet.y,hip.x,hip.y);

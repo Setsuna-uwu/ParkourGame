@@ -25,7 +25,7 @@ Player start_player(float distance){
     return player;
 }
 
-Player update_player(Player player, Keys keys){
+Player update_player(Player player, Keys keys, float camera_y){
     player.event=LAND_NONE;  /* 上一帧的结果已经交给 #9，这一帧重新算。 */
     if(player.crashed) return player;
 
@@ -92,8 +92,8 @@ Player update_player(Player player, Keys keys){
     if(!keys.space_down) player.flip_state=FLIP_OFF;  /* 松手就停，已经转过的角度保留。 */
 
     if(!ground.has_ground || player.feet_y<ground.y){
-        /* 还没碰到雪面，只要人还在画面里，就接着飞。 */
-        if(player.feet_y<=WINDOW_HEIGHT) return player;
+        /* 还没碰到雪面，只要人还在画面里，就接着飞；相机只跟随地面。 */
+        if(player.feet_y-camera_y<=WINDOW_HEIGHT) return player;
     }else if(use_ramp || old.has_ground || old_y<=ground.y){
         /* 从上方落到雪面才检查板角。从沟里横着撞到崖壁，直接走下面的摔倒处理。 */
         player.feet_y=ground.y;
