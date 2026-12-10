@@ -26,9 +26,11 @@ typedef struct {
 
 void terrain_init(unsigned seed);
 unsigned terrain_seed(void);
+void terrain_update(float distance, float speed);
 int terrain_gap_is_passable(float width, float speed, float slope, float drop);
 float terrain_safe_distance(float from_distance);
 const Pickup *terrain_pickups(int *count);
+int terrain_touch_items(float distance, float feet_y);
 int terrain_collect_coins(float distance, float feet_y);
 int terrain_coin_count(void);
 
@@ -66,11 +68,11 @@ typedef struct {
 
 Player start_player(float distance);  /* 新局传 0，复活传 #8 给的安全雪面位置。 */
 int flip_count(Player player);        /* 这次腾空已转满几圈。#9 在 LAND_FLIP 那一帧计分。 */
-Player update_player(Player player, Keys keys);
+Player update_player(Player player, Keys keys, float camera_y);
 
 int open_window(void);
 Keys read_key(void);
-void draw_frame(Player player);
+void draw_frame(Player player, float camera_y);
 void close_window(void);
 
 #ifdef __cplusplus
