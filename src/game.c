@@ -91,6 +91,24 @@ Player update_player(Player player, Keys keys, float camera_y){
     }
     if(!keys.space_down) player.flip_state=FLIP_OFF;  /* 松手就停，已经转过的角度保留。 */
 
+    /* 下降时脚底越过石顶才弹起，侧面接触仍交给单局处理。 */
+    if(player.speed_y>0){
+        int count;
+        const Pickup *items=terrain_pickups(&count);
+        for(int i=0;i<count;i++){
+            if(items[i].kind!=ITEM_ROCK) continue;
+            float top=items[i].y-5;
+            if(old_y>top || player.feet_y<top) continue;
+            float cross_x=player.distance-player.speed_x*(player.feet_y-top)/player.speed_y;
+            if(fabsf(cross_x-items[i].distance)>12) continue;
+            player.feet_y=top;
+            player.speed_y=-player.jump_speed;
+            player.takeoff_y=top;
+            player.jump_height=0;
+            return player;
+        }
+    }
+
     if(!ground.has_ground || player.feet_y<ground.y){
         /* 还没碰到雪面，只要人还在画面里，就接着飞；相机只跟随地面。 */
         if(player.feet_y-camera_y<=WINDOW_HEIGHT) return player;

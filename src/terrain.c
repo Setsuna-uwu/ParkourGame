@@ -5,6 +5,7 @@
  */
 #include "game.h"
 #include <string.h>
+#include <math.h>
 
 #define MAX_SEG 256          /* 固定窗口，够覆盖约数万距离；满了就回收最老段 */
 #define MAX_ITEM 512         /* 金币/备用命/石头的固定表，随段生成、随段回收 */
@@ -82,11 +83,11 @@ static void add_items_for_seg(int index){
             add_item(ITEM_COIN,d,ground_at(d).y-12);
         }
     }
-    if(s->type==FLAT && len>=120 && s->start>700 && s->start-last_rock>900){
+    if(len>=120 && s->start>700 && s->start-last_rock>900){
         add_item(ITEM_ROCK,s->start+90,ground_at(s->start+90).y-8);
         last_rock=s->start;
     }
-    if(s->ground && len>=140 && s->start>700 && s->start-last_life>2200){
+    if(s->ground && len>=140 && s->start>700 && s->start!=last_rock && s->start-last_life>2200){
         add_item(ITEM_LIFE,s->start+70,ground_at(s->start+70).y-18);
         last_life=s->start;
     }
@@ -223,13 +224,11 @@ static void fixed_intro(void){
 
 /* 随机路线安全区 0..720，之后全部由生成器接上。 */
 static void random_intro(unsigned seed){
-    float d=0,y=250;
-    rng=seed?seed:1u;
-    add_seg(FLAT,0,300,y,y,0,1);
-    add_seg(CURVE,300,650,y,313,0,1);
-    y=313; d=FIRST;
-    add_seg(FLAT,650,d,y,y,0,1);
-    gen_end=d; gen_y=y; gen_slope=0; gen_flat=70;
+    rng=seed;
+    float length=rf(320,600);
+    float drop=rf(45,125);
+    add_seg(CURVE,0,length,250,250+drop,0,1);
+    gen_end=length; gen_y=250+drop; gen_slope=0; gen_flat=0;
     last_gap=-10000; last_down_end=gen_end;
 }
 
@@ -318,10 +317,17 @@ float terrain_safe_distance(float from){
         Seg *s=&segs[i];
         float d;
         if(!s->ground || s->type==GAP || s->type==DROP || s->end-s->start<100) continue;
-        d=clampf(s->start+30,from+20,s->end-40);
+        d=fmaxf(s->start+30,from+20);
         for(k=0;k<3;k++,d+=70)
             if(d+40<s->end && !rock_near(d)) return d;
     }
+    /* 无敌期允许在较短雪面或障碍附近落脚。 */
+    for(i=find_seg(from);i<seg_count;i++){
+        float d=fmaxf(from+1,segs[i].start+1);
+        if(segs[i].ground && d<segs[i].end) return d;
+    }
+    for(i=seg_count-1;i>=0;i--)
+        if(segs[i].ground) return (segs[i].start+segs[i].end)*0.5f;
     return 0;
 }
 
@@ -339,16 +345,16 @@ const Pickup *terrain_pickups(int *count){
 }
 
 /* 本帧捡到备用命(bit0)/撞到石头(bit1)：一次性事件，供单局模块消费。 */
-int terrain_touch_items(float d, float feet_y){
+int terrain_collect_events(float d, float feet_y){
     int i,event=0;
     for(i=0;i<item_count;i++){
         if(items[i].distance<=d-18 || items[i].distance>=d+18) continue;
         if(items[i].y<=feet_y-80 || items[i].y>=feet_y+10) continue;
         if(items[i].kind==ITEM_LIFE){
             items[i].kind=0xFFu;  /* 立刻标记收取，避免同帧重复 */
-            event|=1;
-        }else if(items[i].kind==ITEM_ROCK){
-            event|=2;             /* 石头保留，单局模块立即扣命/复活 */
+            event|=PICKED_LIFE;
+        }else if(items[i].kind==ITEM_ROCK && feet_y>items[i].y-5){
+            event|=HIT_ROCK;             /* 石头保留，单局模块立即扣命/复活 */
         }
     }
     return event;
