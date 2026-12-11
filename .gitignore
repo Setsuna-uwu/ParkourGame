@@ -11,6 +11,7 @@
 # Local runtime data
 highscore.dat
 highscore.tmp
+scores.tsv
 leak_report.txt
 
 # IDE / CMake

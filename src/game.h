@@ -30,9 +30,10 @@ void terrain_update(float distance, float speed);
 int terrain_gap_is_passable(float width, float speed, float slope, float drop);
 float terrain_safe_distance(float from_distance);
 const Pickup *terrain_pickups(int *count);
-int terrain_touch_items(float distance, float feet_y);
 int terrain_collect_coins(float distance, float feet_y);
 int terrain_coin_count(void);
+enum { PICKED_LIFE = 1, HIT_ROCK = 2 };
+int terrain_collect_events(float distance, float feet_y);
 
 /* 起跳那次按住多久才算想翻（毫秒）。空中重新按一次则不用等。 */
 enum { HOLD_TO_FLIP_MS = 160 };
@@ -40,9 +41,10 @@ typedef struct {
     int jump_pressed;  /* 本帧刚按下空格 */
     int space_down;    /* 处理完按键后，空格是否还按着 */
     int long_press;    /* 这一次空格是否连续按够了 HOLD_TO_FLIP_MS */
-    int retry;         /* 按 R 从当前雪道起点重新试 */
-    int reseed;        /* 按 F2 生成下一条随机雪道（调试用） */
+    int retry;         /* 按 R 开新局 */
     int quit;          /* 按 Esc 或关窗口 */
+    int enter, backspace, history;
+    char typed;
 } Keys;
 
 /* #9 每帧可以读取一次 player.event。下一帧它会恢复为 LAND_NONE。 */
@@ -72,7 +74,8 @@ Player update_player(Player player, Keys keys, float camera_y);
 
 int open_window(void);
 Keys read_key(void);
-void draw_frame(Player player, float camera_y);
+struct Round;
+void draw_frame(Player player, float camera_y, const struct Round *round);
 void close_window(void);
 
 #ifdef __cplusplus
