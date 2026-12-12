@@ -2,9 +2,9 @@
 #include <stdio.h>
 #include <string.h>
 
-/* 分值集中在这里：距离每整像素 1 分，金币每枚 25 分，
-   成功落地的第一圈 100 分，此后每多一圈再多 50 分。 */
-enum { COIN_VALUE=25, FIRST_FLIP=100, EXTRA_FLIP=50 };
+/* 距离每整像素 1 分，金币每枚 25 分，每次后翻落稳 100 分。 */
+enum { COIN_VALUE=25, FLIP_VALUE=100 };
+#define RESPAWN_GRACE_FRAMES 90
 #define RECORD_FILE "scores.tsv"
 
 static void read_history(Round *r){
@@ -78,7 +78,7 @@ static void settle(Round *r){
 }
 
 void round_step(Round *r,Player *player){
-    int events,coins,crash,turns;
+    int events,coins,crash;
     float safe;
     if(r->mode!=ROUND_PLAY) return;
     int protected_now=r->grace_frames>0;
@@ -89,14 +89,9 @@ void round_step(Round *r,Player *player){
     if(coins>r->coins) r->coins=coins;
     r->coin_points=r->coins*COIN_VALUE;
     events=terrain_collect_events(player->distance,player->feet_y);
-    if(events&PICKED_LIFE) r->spare_lives++;
-    if(player->event==LAND_FLIP){
-        turns=flip_count(*player);
-        if(turns>0){
-            r->flips+=turns;
-            r->flip_points+=FIRST_FLIP*turns+EXTRA_FLIP*turns*(turns-1)/2;
-        }
-    }
+    if((events&PICKED_LIFE) && r->spare_lives<MAX_SPARE_LIVES) r->spare_lives++;
+    if(player->event==LAND_FLIP) r->flips++;
+    r->flip_points=r->flips*FLIP_VALUE;
     r->score=r->distance_points+r->coin_points+r->flip_points;
     crash=(player->event==LAND_CRASH)||(events&HIT_ROCK);
     if(!crash) return;
@@ -106,7 +101,7 @@ void round_step(Round *r,Player *player){
         if(ground_at(safe).has_ground){
             if(!protected_now){
                 r->spare_lives--;
-                r->grace_frames=90;
+                r->grace_frames=RESPAWN_GRACE_FRAMES;
             }
             *player=start_player(safe);
             return;

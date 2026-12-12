@@ -63,22 +63,8 @@ static void draw_snow(float distance, float camera_y){
         Ground ground=ground_at(world_x);
         if(ground.has_ground){
             int y=(int)(ground.y-camera_y);
-            line(x,y,x,WINDOW_HEIGHT);  // 只填雪地，板下的空隙要透出天空。
+            line(x,y,x,WINDOW_HEIGHT);  // 从雪面填到屏幕底部。
             putpixel(x,y,WHITE);
-        }
-        Ground ramp=ramp_at(world_x);
-        if(ramp.has_ground){
-            int y=(int)(ramp.y-camera_y);
-            int ground_y=(int)(ground.y-camera_y);
-            int plank=(int)world_x%24;
-            setlinecolor(RGB(97,66,58));
-            if(plank<3 && ground.has_ground) line(x,y,x,ground_y);
-            int brace_y=y+5+plank/2;
-            if(!ground.has_ground || brace_y+3<ground_y) line(x,brace_y,x,brace_y+3);
-            setlinecolor(RGB(196,143,99));
-            line(x,y+1,x,y+5);
-            putpixel(x,y,WHITE);
-            setlinecolor(RGB(119,153,177));
         }
     }
 }
@@ -89,7 +75,7 @@ static void draw_items(Player player, float camera_y){
     for(i=0;i<count;i++){
         int x=PLAYER_X+(int)(items[i].distance-player.distance);
         int y=(int)(items[i].y-camera_y);
-        if(x<-20 || x>WINDOW_WIDTH+20) continue;
+        if(x<-ROCK_HIT_HALF_WIDTH || x>WINDOW_WIDTH+ROCK_HIT_HALF_WIDTH) continue;
         if(items[i].kind==ITEM_COIN){
             setfillcolor(RGB(255,205,55));
             solidcircle(x,y,5);
@@ -103,9 +89,14 @@ static void draw_items(Player player, float camera_y){
             line(x,y-3,x,y+3);
         }else if(items[i].kind==ITEM_ROCK){
             setfillcolor(RGB(85,92,105));
-            solidellipse(x-9,y-5,x+9,y+7);
+            int top=y-ROCK_CENTER_TO_TOP;
+            POINT stone[]={{x-ROCK_HIT_HALF_WIDTH,y+5},{x-ROCK_TOP_HALF_WIDTH,top},
+                           {x+ROCK_TOP_HALF_WIDTH,top},{x+ROCK_HIT_HALF_WIDTH,y+3},
+                           {x+16,y+8},{x-17,y+8}};
+            solidpolygon(stone,6);
             setlinecolor(RGB(160,170,185));
-            line(x-6,y-4,x+3,y+4);
+            line(x-ROCK_TOP_HALF_WIDTH,top,x+5,top);
+            line(x+5,top,x+11,y+3);
         }
     }
 }
@@ -153,7 +144,7 @@ void draw_frame(Player player, float camera_y, const Round *round){
         wchar_t detail[160];
         settextcolor(RGB(255,235,165));
         if(round->mode==ROUND_OVER){
-            swprintf(detail,160,L"结算：距离 %d + 金币 %d 枚 × 25 = %d + 后翻 %d 圈 = %d，总分 %d",
+            swprintf(detail,160,L"结算：距离 %d + 金币 %d 枚 × 25 = %d + 后翻 %d 次 = %d，总分 %d",
                      round->distance_points,round->coins,round->coin_points,
                      round->flips,round->flip_points,round->score);
             outtextxy(12,64,detail);
@@ -172,11 +163,7 @@ void draw_frame(Player player, float camera_y, const Round *round){
             }
         }
     }else if(player.crashed) outtextxy(12,52,_T("摔倒了"));
-    else if(player.on_ground && flip_count(player)>0){
-        wchar_t message[48];
-        swprintf(message,48,L"后翻 %d 圈，站稳了！",flip_count(player));
-        outtextxy(12,52,message);
-    }
+    else if(landed_flip(player)) outtextxy(12,52,_T("后翻成功，站稳了！"));
     {
         wchar_t seed_text[96];
         swprintf(seed_text,96,L"雪道种子：%u",terrain_seed());
