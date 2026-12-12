@@ -1,14 +1,19 @@
 #include "game.h"
 #include <math.h>
 
+#define LEVEL_DEGREES_PER_FRAME 1.0f
+#define FALL_BELOW_LIP 190.0f
+#define GRAVITY 0.5f
+
 /* slope 说的是“每往右走 1 像素，下去多少”。atanf 把它换成角度：
    平地是 0 度，向右下坡是正角度。数学库算出来是弧度，再乘 180/π 换成度。 */
 static float slope_angle(float slope){
     return atanf(slope)*180.0f/3.14159265f;
 }
 
-int flip_count(Player player){
-    return (int)(player.turn/360);  /* 例如 810 度转满了两圈。 */
+int landed_flip(Player player){
+    /* 主动转够半圈后还得站稳。同一次腾空只认一次。 */
+    return player.on_ground && !player.crashed && player.turn>=180.0f;
 }
 
 Player start_player(float distance){
@@ -25,39 +30,25 @@ Player start_player(float distance){
     return player;
 }
 
-Player update_player(Player player, Keys keys, float camera_y){
+Player update_player(Player player, Keys keys){
     player.event=LAND_NONE;  /* 上一帧的结果已经交给 #9，这一帧重新算。 */
     if(player.crashed) return player;
 
-    Ground old_ramp=ramp_at(player.distance);
     Ground old=ground_at(player.distance);
-    if(player.on_ramp) old=old_ramp;  /* 起跳用脚下那一层的坡度。 */
     if(player.on_ground && old.has_ground){
-        /* 下坡时 slope 为正，越滑越快；上坡时为负，越滑越慢。速度限制在 3 到 8。 */
+        /* 下坡时 slope 为正，越滑越快；上坡时为负，越滑越慢。速度限制在 MIN_SPEED 和 MAX_SPEED 之间。 */
         player.speed_x+=0.2f*old.slope;
-        if(player.speed_x<3) player.speed_x=3;
-        if(player.speed_x>8) player.speed_x=8;
+        if(player.speed_x<MIN_SPEED) player.speed_x=MIN_SPEED;
+        if(player.speed_x>MAX_SPEED) player.speed_x=MAX_SPEED;
     }
     player.distance+=player.speed_x;
     Ground ground=ground_at(player.distance);  /* 向前滑了一帧，再问新位置有没有雪。 */
-    Ground ramp=ramp_at(player.distance);
-    int use_ramp=0;
-    if(ramp.has_ground && (!ground.has_ground || ramp.y<=ground.y)){
-        /* 上一帧脚在板面上方才可能踩到板。从板下通过时，仍然用下面的雪地。
-           刚到入口时，按板的坡度往回算一帧，用来判断从哪一侧接近。 */
-        float old_board_y=ramp.y-player.speed_x*ramp.slope;
-        if(old_ramp.has_ground) old_board_y=old_ramp.y;
-        use_ramp=player.feet_y<=old_board_y;
-        if(use_ramp) ground=ramp;
-    }
 
     if(player.on_ground){
-        int left_ramp=player.on_ramp && !use_ramp;
-        if(!keys.jump_pressed && ground.has_ground && !left_ramp){
+        if(!keys.jump_pressed && ground.has_ground){
             /* 踩着雪滑，脚底和板头都跟着新位置的坡面走。 */
             player.feet_y=ground.y;
             player.angle=slope_angle(ground.slope);
-            player.on_ramp=use_ramp;
             return player;
         }
         /* 从崖沿自然滑出去，就保留刚才沿坡的上下速度。
@@ -65,13 +56,14 @@ Player update_player(Player player, Keys keys, float camera_y){
         player.speed_y=0;
         if(old.has_ground) player.speed_y=player.speed_x*old.slope;
         player.on_ground=0;
-        player.on_ramp=0;
         player.takeoff_y=player.feet_y;
         player.jump_height=0;
         player.turn=0;
         player.flip_state=FLIP_OFF;
         if(keys.jump_pressed){
-            player.speed_y-=player.jump_speed;  /* 加强跳只改起跳力度，长按仍然控制后翻。 */
+            /* 主动起跳时只继承六成下坡速度。 */
+            if(player.speed_y>0) player.speed_y*=0.6f;
+            player.speed_y-=player.jump_speed;
             player.flip_state=FLIP_WAIT;  /* 先起跳，给手指留出松键时间。 */
         }
     }else if(keys.jump_pressed || (player.flip_state==FLIP_WAIT && keys.long_press)){
@@ -81,7 +73,7 @@ Player update_player(Player player, Keys keys, float camera_y){
 
     /* 空中先改速度，再改位置。平地起跳速度是 -10，第一帧就往上走 9.5 像素。 */
     float old_y=player.feet_y;
-    player.speed_y+=0.5f;
+    player.speed_y+=GRAVITY;
     player.feet_y+=player.speed_y;
     float rise=player.takeoff_y-player.feet_y;  /* 脚底坐标越小，人升得越高。 */
     if(rise>player.jump_height) player.jump_height=rise;
@@ -89,7 +81,12 @@ Player update_player(Player player, Keys keys, float camera_y){
         player.angle-=9;  /* 即使空中的第二次轻点在一帧内就松开，也能转动这一下。 */
         player.turn+=9;
     }
-    if(!keys.space_down) player.flip_state=FLIP_OFF;  /* 松手就停，已经转过的角度保留。 */
+    if(!keys.space_down){
+        player.flip_state=FLIP_OFF;
+        float target=ground.has_ground?slope_angle(ground.slope):0;
+        float delta=remainderf(target-player.angle,360.0f);
+        player.angle+=fmaxf(-LEVEL_DEGREES_PER_FRAME,fminf(delta,LEVEL_DEGREES_PER_FRAME));
+    }
 
     /* 下降时脚底越过石顶才弹起，侧面接触仍交给单局处理。 */
     if(player.speed_y>0){
@@ -97,10 +94,10 @@ Player update_player(Player player, Keys keys, float camera_y){
         const Pickup *items=terrain_pickups(&count);
         for(int i=0;i<count;i++){
             if(items[i].kind!=ITEM_ROCK) continue;
-            float top=items[i].y-5;
+            float top=items[i].y-ROCK_CENTER_TO_TOP;
             if(old_y>top || player.feet_y<top) continue;
             float cross_x=player.distance-player.speed_x*(player.feet_y-top)/player.speed_y;
-            if(fabsf(cross_x-items[i].distance)>12) continue;
+            if(fabsf(cross_x-items[i].distance)>ROCK_TOP_HALF_WIDTH) continue;
             player.feet_y=top;
             player.speed_y=-player.jump_speed;
             player.takeoff_y=top;
@@ -110,9 +107,9 @@ Player update_player(Player player, Keys keys, float camera_y){
     }
 
     if(!ground.has_ground || player.feet_y<ground.y){
-        /* 还没碰到雪面，只要人还在画面里，就接着飞；相机只跟随地面。 */
-        if(player.feet_y-camera_y<=WINDOW_HEIGHT) return player;
-    }else if(use_ramp || old.has_ground || old_y<=ground.y){
+        /* 沟内按脚底相对岸沿的深度判负，与镜头位置无关。 */
+        if(ground.has_ground || player.feet_y-ground.y<=FALL_BELOW_LIP) return player;
+    }else if(old.has_ground || old_y<=ground.y){
         /* 从上方落到雪面才检查板角。从沟里横着撞到崖壁，直接走下面的摔倒处理。 */
         player.feet_y=ground.y;
         float snow_angle=slope_angle(ground.slope);
@@ -120,11 +117,10 @@ Player update_player(Player player, Keys keys, float camera_y){
         float difference=remainderf(player.angle-snow_angle,360.0f);
         if(fabsf(difference)<=40){
             player.on_ground=1;
-            player.on_ramp=use_ramp;
             player.flip_state=FLIP_OFF;
             player.angle=snow_angle;
             player.speed_y=0;
-            if(flip_count(player)>0) player.event=LAND_FLIP;
+            if(landed_flip(player)) player.event=LAND_FLIP;
             return player;
         }
     }
